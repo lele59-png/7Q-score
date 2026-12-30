@@ -1,0 +1,121 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Pasang Capacitor (jika belum ada)
+        run: |
+          if ! grep -q '"@capacitor/core"' package.json; then
+            bun add @capacitor/core@^7.0.0 @capacitor/android@^7.0.0
+            bun add -d @capacitor/cli@^7.0.0
+          fi
+
+      - name: Build web app
+        run: bun run build
+
+      - name: Tetapkan versi & nama APK
+        run: |
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "APK_NAME=Tujuh-Q-${VERSION_NAME}.apk" >> "$GITHUB_ENV"
+
+      - name: Create Android project (hanya jika belum ada)
+        run: |
+          if [ ! -d android ]; then
+            bunx cap add android
+          fi
+
+      - name: Sync web assets ke Android
+        run: bunx cap sync android
+
+      - name: Pasang nama app
+        run: |
+          STRINGS=android/app/src/main/res/values/strings.xml
+          if [ -f "$STRINGS" ]; then
+            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Tujuh Q</string>|' "$STRINGS"
+            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Tujuh Q</string>|' "$STRINGS"
+          fi
+
+      - name: Set versionCode & versionName
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode $VERSION_CODE/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build APK debug (ditandatangani automatik, boleh dipasang)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          OK=0
+          for i in 1 2 3 4 5; do
+            ./gradlew assembleDebug --no-daemon 2>&1 | tee build.log
+            if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+              OK=1
+              break
+            fi
+            if ! grep -q "429" build.log; then
+              echo "Ralat bukan rangkaian. Tidak cuba semula. Semak log di atas."
+              break
+            fi
+            echo "Percubaan $i gagal dengan 429 dari Maven. Tunggu 90 saat..."
+            sleep 90
+          done
+          rm -f build.log
+          [ "$OK" = "1" ] || { echo "Build gagal."; exit 1; }
+
+      - name: Salin APK
+        run: |
+          APK_SRC=$(ls android/app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK_SRC" "$APK_NAME"
+          ls -l "$APK_NAME"
+
+      - name: Upload artifact APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: Tujuh Q ${{ env.VERSION_NAME }}
+          files: ${{ env.APK_NAME }}
+          make_latest: true
+          body: |
+            Build #${{ github.run_number }} dari commit ${{ github.sha }}.
+            APK ini ditandatangani automatik oleh Android (tanpa keystore). Jika Android minta, benarkan pemasangan dari sumber luar.
