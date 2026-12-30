@@ -1,0 +1,395 @@
+name: Build Tujuh Q Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      VERSION_NAME: "1.0.${{ github.run_number }}"
+      APK_NAME: "Tujuh-Q-1.0.${{ github.run_number }}.apk"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app (dist/)
+        run: npm run build
+
+      - name: Install Capacitor CLI & Android platform
+        run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+
+      - name: Ensure Android project exists & sync assets
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Apply custom Tujuh Q brass-navy APK icon & splash
+        run: |
+          set -e
+          SRC_ICON="resources/icon.png"
+          if [ ! -f "$SRC_ICON" ]; then
+            SRC_ICON="public/icon-512.png"
+          fi
+          if [ ! -f "$SRC_ICON" ]; then
+            SRC_ICON="src/assets/images/trophy_heptagon_crest_1798593252036.jpg"
+          fi
+          test -f "$SRC_ICON" || { echo "ERROR: Source icon not found!"; exit 1; }
+          echo "Using APK icon source: $SRC_ICON"
+
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          fi
+
+          RES_DIR="android/app/src/main/res"
+
+          # Buang ikon pemula lalai Capacitor dan fail ikon lama
+          rm -f "$RES_DIR"/drawable/ic_launcher_foreground.xml \
+                "$RES_DIR"/drawable-v24/ic_launcher_foreground.xml \
+                "$RES_DIR"/drawable/ic_launcher_background.xml \
+                "$RES_DIR"/drawable-v24/ic_launcher_background.xml \
+                "$RES_DIR"/mipmap-*/ic_launcher.webp \
+                "$RES_DIR"/mipmap-*/ic_launcher_round.webp \
+                "$RES_DIR"/mipmap-*/ic_launcher_foreground.webp \
+                "$RES_DIR"/mipmap-*/ic_launcher.png \
+                "$RES_DIR"/mipmap-*/ic_launcher_round.png \
+                "$RES_DIR"/mipmap-*/ic_launcher_foreground.png
+
+          # Tetapkan latar ikon adaptif obsidian-navy (#0F1722)
+          mkdir -p "$RES_DIR/values"
+          cat > "$RES_DIR/values/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#0F1722</color>
+          </resources>
+          XML
+
+          # Definisi XML ikon adaptif
+          mkdir -p "$RES_DIR/mipmap-anydpi-v26"
+          cat > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+          # Jana ikon legasi, bulat, dan foreground adaptif untuk semua ketumpatan skrin
+          for entry in \
+            "mipmap-mdpi:48:108" \
+            "mipmap-hdpi:72:162" \
+            "mipmap-xhdpi:96:216" \
+            "mipmap-xxhdpi:144:324" \
+            "mipmap-xxxhdpi:192:432"
+          do
+            DIR="${entry%%:*}"
+            REST="${entry#*:}"
+            ICON_SZ="${REST%%:*}"
+            FG_SZ="${REST#*:}"
+            FG_INNER=$(( FG_SZ * 72 / 100 ))
+            HALF=$(( ICON_SZ / 2 ))
+            mkdir -p "$RES_DIR/$DIR"
+
+            convert "$SRC_ICON" -resize "${ICON_SZ}x${ICON_SZ}^" -gravity center -extent "${ICON_SZ}x${ICON_SZ}" -depth 8 -strip "PNG24:$RES_DIR/$DIR/ic_launcher.png"
+
+            convert "$SRC_ICON" -resize "${ICON_SZ}x${ICON_SZ}^" -gravity center -extent "${ICON_SZ}x${ICON_SZ}" -alpha set \
+              \( -size "${ICON_SZ}x${ICON_SZ}" xc:black -fill white -draw "circle ${HALF},${HALF} ${HALF},1" \) \
+              -compose CopyOpacity -composite -depth 8 -strip "PNG32:$RES_DIR/$DIR/ic_launcher_round.png"
+
+            convert -size "${FG_SZ}x${FG_SZ}" xc:"#0F1722" \
+              \( "$SRC_ICON" -resize "${FG_INNER}x${FG_INNER}" \) \
+              -gravity center -composite -depth 8 -strip "PNG24:$RES_DIR/$DIR/ic_launcher_foreground.png"
+          done
+
+          # Gantikan skrin splash lalai Capacitor dengan latar obsidian-navy + lambang Tujuh Q
+          find "$RES_DIR" -name "splash.png" | while read -r splash_path; do
+            DIMS=$(identify -format "%wx%h" "$splash_path" 2>/dev/null || echo "1280x720")
+            SW="${DIMS%x*}"
+            SH="${DIMS#*x}"
+            MIN_DIM=$(( SW < SH ? SW : SH ))
+            LOGO_SZ=$(( MIN_DIM * 42 / 100 ))
+            convert -size "${SW}x${SH}" xc:"#0F1722" \
+              \( "$SRC_ICON" -resize "${LOGO_SZ}x${LOGO_SZ}" \) \
+              -gravity center -composite -depth 8 -strip "PNG24:$splash_path"
+          done
+
+      - name: Configure manifest, versionCode & display settings
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, textwrap
+
+          build_num = int(os.environ.get("BUILD_NUMBER", "1") or "1")
+
+          # 1. Kemas kini versionCode/versionName dalam app/build.gradle
+          gradle_path = "android/app/build.gradle"
+          if os.path.exists(gradle_path):
+              with open(gradle_path, "r", encoding="utf-8") as f:
+                  gradle = f.read()
+              gradle = re.sub(r'versionCode\s+\d+', f'versionCode {build_num}', gradle)
+              gradle = re.sub(r'versionName\s+"[^"]*"', f'versionName "1.0.{build_num}"', gradle)
+              if "signingConfigs" not in gradle and re.search(r'^\s*buildTypes\s*\{', gradle, re.M):
+                  debug_signing_block = textwrap.indent(
+                      textwrap.dedent("""\
+                      signingConfigs {
+                          debug {
+                              enableV1Signing true
+                              enableV2Signing true
+                          }
+                      }
+                      """),
+                      "    ",
+                  )
+                  gradle = re.sub(
+                      r'^(\s*buildTypes\s*\{)',
+                      debug_signing_block + "\n\\1",
+                      gradle,
+                      count=1,
+                      flags=re.M,
+                  )
+              with open(gradle_path, "w", encoding="utf-8") as f:
+                  f.write(gradle)
+              print(f"Updated app/build.gradle -> versionCode {build_num}, versionName 1.0.{build_num}")
+
+          # 2. Kemas kini AndroidManifest.xml (kebenaran INTERNET & ikon; menyokong potret + landskap)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = f.read()
+
+          perm = 'android.permission.INTERNET'
+          if perm not in manifest:
+              manifest = manifest.replace(
+                  "<application",
+                  f'    <uses-permission android:name="{perm}" />\n\n    <application',
+                  1,
+              )
+
+          if "android:icon=" in manifest:
+              manifest = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', manifest)
+          else:
+              manifest = manifest.replace(
+                  "<application",
+                  '<application\n        android:icon="@mipmap/ic_launcher"',
+                  1,
+              )
+
+          if "android:roundIcon=" in manifest:
+              manifest = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', manifest)
+          else:
+              manifest = manifest.replace(
+                  "<application",
+                  '<application\n        android:roundIcon="@mipmap/ic_launcher_round"',
+                  1,
+              )
+
+          if "android:screenOrientation=" in manifest:
+              manifest = re.sub(
+                  r'android:screenOrientation="[^"]*"',
+                  'android:screenOrientation="unspecified"',
+                  manifest,
+              )
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(manifest)
+
+          # 3. Kemas kini styles.xml (latar obsidian-navy & sokongan skrin penuh / notch)
+          styles_path = "android/app/src/main/res/values/styles.xml"
+          if os.path.exists(styles_path):
+              with open(styles_path, "r", encoding="utf-8") as f:
+                  styles = f.read()
+              extra_items = (
+                  '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+                  '        <item name="android:windowBackground">#0F1722</item>\n'
+                  '        <item name="android:statusBarColor">#0F1722</item>\n'
+                  '        <item name="android:navigationBarColor">#0F1722</item>\n'
+              )
+              if "windowLayoutInDisplayCutoutMode" not in styles:
+                  styles = styles.replace("</style>", extra_items + "    </style>", 1)
+              with open(styles_path, "w", encoding="utf-8") as f:
+                  f.write(styles)
+
+          # 4. Cari MainActivity.java secara automatik & tambah tetapan warna sistem bar
+          main_act = None
+          java_root = "android/app/src/main/java"
+          if os.path.isdir(java_root):
+              for root, _, files in os.walk(java_root):
+                  if "MainActivity.java" in files:
+                      main_act = os.path.join(root, "MainActivity.java")
+                      break
+
+          if main_act and os.path.exists(main_act):
+              with open(main_act, "r", encoding="utf-8") as f:
+                  existing = f.read()
+              m = re.search(r'^\s*package\s+([^;]+);', existing, re.M)
+              pkg = m.group(1).strip() if m else "com.tujuhq.game"
+              java_code = f"""\
+          package {pkg};
+
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {{
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  applyArenaWindowTheme();
+              }}
+
+              private void applyArenaWindowTheme() {{
+                  Window window = getWindow();
+                  int bg = Color.parseColor("#0F1722");
+                  window.setStatusBarColor(bg);
+                  window.setNavigationBarColor(bg);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {{
+                      WindowManager.LayoutParams lp = window.getAttributes();
+                      lp.layoutInDisplayCutoutMode =
+                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      window.setAttributes(lp);
+                  }}
+                  WindowInsetsControllerCompat controller =
+                      new WindowInsetsControllerCompat(window, window.getDecorView());
+                  controller.setAppearanceLightStatusBars(false);
+                  controller.setAppearanceLightNavigationBars(false);
+              }}
+          }}
+          """
+              with open(main_act, "w", encoding="utf-8") as f:
+                  f.write(textwrap.dedent(java_code))
+              print(f"Updated {main_act} (package {pkg})")
+          EOF
+
+      - name: Sediakan keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$GITHUB_WORKSPACE/release.jks"
+            keytool -list -keystore "$GITHUB_WORKSPACE/release.jks" -storepass "$STORE_PASS" > /dev/null 2>&1 \
+              || { echo "GAGAL: keystore tak boleh dibuka. Semak ANDROID_KEYSTORE_BASE64 dan ANDROID_KEYSTORE_PASSWORD."; exit 1; }
+            keytool -list -keystore "$GITHUB_WORKSPACE/release.jks" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" > /dev/null 2>&1 \
+              || { echo "GAGAL: alias ANDROID_KEY_ALIAS tak wujud dalam keystore."; exit 1; }
+            echo "SIGN_STORE_PASS=$STORE_PASS" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Keystore kekal daripada GitHub Secrets sedia."
+          else
+            echo "::warning::GitHub Secrets keystore belum lengkap. Menjana keystore sementara supaya APK ini tetap dapat dibina & dipasang. Jalankan aliran kerja 'Generate Keystore' dan simpan 4 secrets untuk kemas kini tanpa uninstall."
+            TEMP_PASS="$(openssl rand -hex 16)"
+            TEMP_ALIAS="tujuhq-temp"
+            echo "::add-mask::$TEMP_PASS"
+            keytool -genkeypair \
+              -keystore "$GITHUB_WORKSPACE/release.jks" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -alias "$TEMP_ALIAS" \
+              -storepass "$TEMP_PASS" \
+              -keypass "$TEMP_PASS" \
+              -dname "CN=Tujuh Q, OU=Game, O=Tujuh Q, L=Kuala Lumpur, ST=WP, C=MY" \
+              >/dev/null 2>&1
+            echo "SIGN_STORE_PASS=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=$TEMP_ALIAS" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PASS=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "Keystore sementara sedia."
+          fi
+
+      - name: Build release APK (unsigned, dengan cubaan semula)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          OK=0
+          for i in 1 2 3 4 5; do
+            ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
+            if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+              OK=1
+              break
+            fi
+            if ! grep -q "429" build.log; then
+              echo "Ralat bukan rangkaian. Tidak cuba semula. Semak log di atas."
+              break
+            fi
+            echo "Percubaan $i gagal dengan 429 dari Maven. Tunggu 90 saat..."
+            sleep 90
+          done
+          rm -f build.log
+          [ "$OK" = "1" ] || { echo "Build gagal."; exit 1; }
+
+      - name: Tandatangan APK (v1 + v2 + v3)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          OUT=android/app/build/outputs/apk/release
+          UNSIGNED=$(ls "$OUT"/*-unsigned.apk | head -1)
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign \
+            --ks "$GITHUB_WORKSPACE/release.jks" \
+            --ks-key-alias "$SIGN_KEY_ALIAS" \
+            --ks-pass env:SIGN_STORE_PASS \
+            --key-pass env:SIGN_KEY_PASS \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$APK_NAME" \
+            aligned.apk
+          rm -f aligned.apk
+          "$BT/apksigner" verify --verbose "$APK_NAME"
+
+      - name: Upload artifact APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: Tujuh Q ${{ env.VERSION_NAME }}
+          files: ${{ env.APK_NAME }}
+          make_latest: true
+          body: |
+            Build #${{ github.run_number }} dari commit ${{ github.sha }}.
+            Pasang APK ini di Android. Untuk kemas kini, pasang di atas versi lama (tak perlu uninstall).
+
+      - name: Bersihkan keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/release.jks"

@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #0f1722;
+  --color-slate-arena: #172231;
+  --color-slate-card: #1d2a3c;
+  --color-slate-raised: #243449;
+  --color-ivory: #f5f2eb;
+  --color-pewter: #9aa8b8;
+  --color-brass: #d9a441;
+  --color-brass-hover: #e5b65a;
+  --color-emerald-aq: #34b387;
+  --color-vermilion: #e05d44;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background-color: #0f1722;
+  color: #f5f2eb;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes arenaShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-6px, 2px, 0); }
+  30% { transform: translate3d(5px, -3px, 0); }
+  45% { transform: translate3d(-4px, -2px, 0); }
+  60% { transform: translate3d(4px, 2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes cardEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes aqPulseUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.94);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.04);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(0, -14px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(0.98);
+  }
+}
+
+@keyframes botSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes optionShuffleWiggle {
+  0% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 0, 0) rotate(-0.4deg); }
+  50% { transform: translate3d(5px, 0, 0) rotate(0.4deg); }
+  75% { transform: translate3d(-3px, 0, 0) rotate(-0.2deg); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.animate-arena-shake {
+  animation: arenaShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-card-enter {
+  animation: cardEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-aq-toast {
+  animation: aqPulseUp 1.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-bot-in {
+  animation: botSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-option-shuffle {
+  animation: optionShuffleWiggle 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle refined scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0f1722;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(245, 242, 235, 0.16);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(217, 164, 65, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

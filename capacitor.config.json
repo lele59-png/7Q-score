@@ -1,0 +1,13 @@
+{
+  "appId": "com.tujuhq.game",
+  "appName": "Tujuh Q",
+  "webDir": "dist",
+  "backgroundColor": "#0F1722",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0F1722",
+    "allowMixedContent": false
+  }
+}

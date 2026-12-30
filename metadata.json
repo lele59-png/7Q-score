@@ -1,0 +1,6 @@
+{
+  "name": "Tujuh Q",
+  "description": "Permainan penilaian interaktif IQ, AQ, SQ, MQ, EQ, PQ, dan TQ dengan bank soalan rawak, cabaran rombakan bot, dan sistem peningkatan AQ melalui ulangan soalan gagal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
